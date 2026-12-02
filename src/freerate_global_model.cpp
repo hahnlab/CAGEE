@@ -252,6 +252,9 @@ void freerate_global_model::initialize_sigmas(const clade* p_tree, const transcr
 
 double freerate_global_model::infer_transcript_likelihoods(const user_data& ud, const sigma_squared*p_sigma)
 {
+    using clock = std::chrono::steady_clock;
+    const auto before = clock::now();
+
     _root_ape_index = ud.p_tree->get_ape_index();
 
     auto priors = compute_tree_priors(ud.p_tree, ud.gene_transcripts, _values_are_ratios);
@@ -271,6 +274,12 @@ double freerate_global_model::infer_transcript_likelihoods(const user_data& ud, 
             break;
         score = lnl;
     }
+
+    _duration = std::chrono::duration_cast<std::chrono::seconds>(clock::now() - before);
+    cout << "Time: " << std::chrono::duration_cast<std::chrono::hours>(_duration).count() << "H"
+         << " " << std::chrono::duration_cast<std::chrono::minutes>(_duration).count() % 60 << "M"
+         << " " << std::chrono::duration_cast<std::chrono::seconds>(_duration).count() % 60 << "S" << endl;
+
     return score;
 }
 
