@@ -267,7 +267,7 @@ double freerate_global_model::infer_transcript_likelihoods(const user_data& ud, 
         LOG(INFO) << "Iteration " << i+1;
         _monitor.Event_InferenceAttempt_Started();
         double lnl = optimize_sigmas(ud, priors);
-        if (abs(score - lnl) < 10)
+        if (abs(score - lnl) < _optimizer_params.likelihood_improvement_threshold)
             break;
         score = lnl;
     }

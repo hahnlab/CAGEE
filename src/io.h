@@ -3,6 +3,7 @@
 
 #include <vector>
 #include <iosfwd>
+#include "gene_transcript.h"
 
 class clade;
 class error_model;
