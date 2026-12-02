@@ -25,7 +25,8 @@ class optimizer_scorer;
 struct optimizer_parameters {
     double neldermead_expansion;
     double neldermead_reflection;
-    int max_iterations = 300;
+    int max_iterations = 300; // sets max iterations for default CAGEE, not global free rate (gfr) CAGEE
+    int likelihood_improvement_threshold = 10; // if the likelihood improves by less than this amount, stop optimizing (i.e. no further iterations for gfr)
     optimizer_parameters();
 };
 

@@ -315,6 +315,9 @@ void clade::normalize()
     double sum = 0.0;
     int count = 0;
     for_each(reverse_level_begin(), reverse_level_end(), [&](const clade* node) {
+        // Root has no incoming branch, so exclude it
+        if (node->get_parent() == nullptr)
+            return;
         sum += node->get_branch_length();
         ++count;
     });
