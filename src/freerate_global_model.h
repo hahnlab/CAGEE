@@ -4,6 +4,7 @@
 #include "core.h"
 #include "clade.h"
 #include "optimizer.h"
+#include <chrono>
 
 class gene_transcript;
 typedef const std::vector<gene_transcript> transcript_vector;
@@ -12,6 +13,7 @@ class freerate_global_model : public model {
 
     clademap<std::pair<double, double>> _sigmas;
     bool _values_are_ratios;
+    std::chrono::seconds _duration{0};
 
     double optimize_sigmas(const user_data &ud, const clademap<prior> &priors);
     int _root_ape_index = -1;
