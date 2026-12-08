@@ -2,6 +2,7 @@
 #include <numeric>
 #include <iomanip>
 #include <random>
+#include <tuple>
 
 #include <boost/math/tools/minima.hpp>
 
@@ -165,6 +166,7 @@ double freerate_global_model::optimize_sigmas(const user_data& ud, const cladema
 
     const double optimizer_max = get_optimizer_max(_sigmas);
     init_tips(ud, probs, cache);
+    vector<int> iteration_node_order;
     for_each(ud.p_tree->reverse_level_begin(), ud.p_tree->reverse_level_end(), [&](const clade* p) {
         if (!p->is_leaf())
         {
@@ -175,16 +177,17 @@ double freerate_global_model::optimize_sigmas(const user_data& ud, const cladema
             {
                 using boost::math::tools::brent_find_minima;
 
-                LOG(DEBUG) << "Optimizing node " << d->get_ape_index() << " with sibling sigma^2 " << _sigmas[get_sibling(d)].first;
-                std::pair<double, double> r = brent_find_minima([&](double sigsqd) {
+                    LOG(DEBUG) << "Optimizing node " << d->get_ape_index() << " with sibling sigma^2 " << _sigmas[get_sibling(d)].first;
+                    std::pair<double, double> r = brent_find_minima([&](double sigsqd) {
                     return compute_node_likelihood(d, probs, _sigmas, priors_by_bin, sigsqd, cache, ud);
-                }, 0.0, optimizer_max, 15);
-                _sigmas[d] = r;
-                LOG(INFO) << "Node " << d->get_ape_index() << " Sigma^2:" << r.first << " Score (-lnL): " << std::setw(15) << std::setprecision(14) << r.second;
+                                        }, 0.0, optimizer_max, 15);
+                    _sigmas[d] = r;
+                    iteration_node_order.push_back(d->get_ape_index());
+                    LOG(INFO) << "Node " << d->get_ape_index() << " Sigma^2:" << r.first << " Score (-lnL): " << std::setw(15) << std::setprecision(14) << r.second;
             }
         }
     });
-
+    _node_optimization_order.push_back(iteration_node_order);
     auto root_priors = get_priors(cache, ud.bounds, &priors.at(ud.p_tree));
     auto result = -get_log_likelihood(probs.get_all(ud.p_tree), root_priors);
     LOG(INFO) << "Final tree score (-lnL): " << std::setw(15) << std::setprecision(14) << result;
@@ -202,22 +205,103 @@ fitch_margoliash::distance_matrix invert_matrix(const fitch_margoliash::distance
 
 void freerate_global_model::initialize_sigmas(const clade* p_tree, const transcript_vector& transcripts)
 {
+    _root_ape_index = p_tree->get_ape_index();
+    ostringstream diagnostics;
+
     unique_ptr<clade> p_weight_tree;
+    map<const clade*, double> raw_fm_weights;
+    double fm_normalization_mean = 0.0;
     if (transcripts.size() > 1)
     {
         auto correlation = spearman_correlation_by_species(transcripts);
-        auto distance = invert_matrix(correlation);
-        fitch_margoliash fm(distance, transcripts[0].get_species());
+        auto fm_distances = invert_matrix(correlation);
+        diagnostics << "Pairwise quantities before Fitch-Margoliash:\n";
+        diagnostics << "Species 1\tSpecies 2\tSpearman correlation\tFM input distance (1 - correlation)\n";
+        for (const auto& pair : correlation)
+        {
+            diagnostics << pair.first.first << "\t" << pair.first.second << "\t"
+                        << pair.second << "\t" << fm_distances.at(pair.first) << "\n";
+        }
+
+        fitch_margoliash fm(fm_distances, transcripts[0].get_species());
 
         auto p = fm.build_tree();
+        
+        diagnostics << "\nRaw Fitch-Margoliash Newick tree:\n";
+        p->write_newick(diagnostics, [](std::ostream& ost, const clade* node) {
+            ost << node->get_taxon_name() << ":" << node->get_branch_length();
+        });
+        diagnostics << ";\n";
+
+        diagnostics << "\nRaw Fitch-Margoliash branch weights:\n";
+        p->apply_prefix_order([&](const clade* node) {
+            if (!node->is_root())
+                diagnostics << node->get_taxon_name() << ":" << node->get_branch_length() << "\n";
+        });
+
+        double fm_branch_length_sum = 0.0;
+        size_t fm_node_count = 0;
+        for_each(p->reverse_level_begin(), p->reverse_level_end(), [&](const clade* node) {
+            // Root has no incoming branch, so exclude it
+            if (node->get_parent() == nullptr)
+                return;
+            fm_branch_length_sum += node->get_branch_length();
+            ++fm_node_count;
+        });
+        fm_normalization_mean = fm_node_count > 0
+            ? fm_branch_length_sum / static_cast<double>(fm_node_count)
+            : 0.0;
+
+        for_each(p_tree->reverse_level_begin(), p_tree->reverse_level_end(), [&](const clade* node) {
+            if (node->is_root())
+                return;
+
+            auto matched_clade = p->find_descendant(node->get_taxon_name());
+            if (matched_clade)
+                raw_fm_weights[node] = matched_clade->get_branch_length();
+            else
+            {
+                vector<string> descendants(std::distance(node->descendant_begin(), node->descendant_end()));
+                transform(node->descendant_begin(), node->descendant_end(), descendants.begin(), [](const clade* c) {
+                    return c->get_taxon_name();
+                });
+                auto d1 = p->find_descendant(descendants[0]);
+                auto d2 = p->find_descendant(descendants[1]);
+                /// aiming to replace this with a more robust method of finding the corresponding node in the FM tree
+                raw_fm_weights[node] = distance(d1, d2);
+            }
+        });
+
         p->normalize();
+        diagnostics << "\nNormalized Fitch-Margoliash Newick tree used for scaling:\n";
+        p->write_newick(diagnostics, [](std::ostream& ost, const clade* node) {
+            ost << node->get_taxon_name() << ":" << node->get_branch_length();
+        });
+        diagnostics << ";\n";
         p_weight_tree.reset(p);
+    }
+    else
+    {
+        diagnostics << "Fitch-Margoliash input quantities unavailable: at least two transcripts are required.\n";
+        diagnostics << "\nRaw Fitch-Margoliash branch weights:\nNot computed.\n";
     }
 
     double distmean = compute_distribution_mean(p_tree, transcripts);
     LOG(DEBUG) << "Distribution mean: " << distmean;
-    
+    diagnostics << "\nQuantities used to scale Fitch-Margoliash weights:\n";
+    diagnostics << "FM normalization mean branch weight: ";
+    if (p_weight_tree)
+        diagnostics << fm_normalization_mean << "\n";
+    else
+        diagnostics << "N/A (not computed)\n";
+    diagnostics << "Expression distribution mean: " << distmean << "\n";
+    diagnostics << "Starting sigma2 = (raw FM weight / FM normalization mean) * expression distribution mean\n";
+
+    _initial_sigmas.clear();
+    map<int, tuple<double, double, double>> node_conversions;
     for_each(p_tree->reverse_level_begin(), p_tree->reverse_level_end(), [&](const clade* p) {
+        double raw_weight = 0.0;
+        double normalized_weight = 0.0;
         if (p->is_root() || !p_weight_tree)
             _sigmas[p] = pair<double,double>(distmean,-1);
         else 
@@ -231,7 +315,7 @@ void freerate_global_model::initialize_sigmas(const clade* p_tree, const transcr
             }
             else
             {
-                vector<string> descendants(distance(p->descendant_begin(), p->descendant_end()));
+                vector<string> descendants(std::distance(p->descendant_begin(), p->descendant_end()));
                 transform(p->descendant_begin(), p->descendant_end(), descendants.begin(), [](const clade* c) { return c->get_taxon_name(); });
                 auto d1 = p_weight_tree->find_descendant(descendants[0]);
                 auto d2 = p_weight_tree->find_descendant(descendants[1]);
@@ -240,13 +324,33 @@ void freerate_global_model::initialize_sigmas(const clade* p_tree, const transcr
                 LOG(DEBUG) << "There is no weight for " << p->get_taxon_name() << ". Computed distance between " << descendants[0] << " and " << descendants[1] << " is " << weight;
             }
 
+            raw_weight = raw_fm_weights.at(p);
+            normalized_weight = weight;
             weight = distmean * weight;
             _sigmas[p] =  pair<double,double>(weight,-1);  
         }
+        if (!p->is_root())
+            node_conversions[p->get_ape_index()] = make_tuple(raw_weight, normalized_weight, _sigmas[p].first);
+        _initial_sigmas[p] = _sigmas[p].first;
         string name = p->is_leaf() ? " (" + p->get_taxon_name() + ")" : "";
         LOG(DEBUG) << "Initial sigma for Node " << p->get_ape_index() << name << " set to " << _sigmas[p].first;
 
     });
+
+    diagnostics << "\nBoth sides of the conversion for every node:\n";
+    diagnostics << "Node\tRaw FM weight\tNormalized FM weight\tStarting sigma2\n";
+    for (const auto& conversion : node_conversions)
+    {
+        diagnostics << conversion.first << "\t";
+        if (p_weight_tree)
+            diagnostics << get<0>(conversion.second) << "\t" << get<1>(conversion.second);
+        else
+            diagnostics << "N/A\tN/A";
+        diagnostics << "\t" << get<2>(conversion.second) << "\n";
+    }
+    diagnostics << _root_ape_index << "\tN/A\tN/A\t" << _sigmas[p_tree].first << " (root; no branch)\n";
+    _fitch_margoliash_diagnostics = diagnostics.str();
+
     LOG(DEBUG) << "Initial sigmas set to " << distmean;
 }
 
@@ -256,6 +360,7 @@ double freerate_global_model::infer_transcript_likelihoods(const user_data& ud, 
     const auto before = clock::now();
 
     _root_ape_index = ud.p_tree->get_ape_index();
+    _node_optimization_order.clear();
 
     auto priors = compute_tree_priors(ud.p_tree, ud.gene_transcripts, _values_are_ratios);
     for (auto& a : priors)
@@ -268,6 +373,8 @@ double freerate_global_model::infer_transcript_likelihoods(const user_data& ud, 
     for (int i = 0; i<_optimizer_params.max_iterations; ++i)
     {
         LOG(INFO) << "Iteration " << i+1;
+        LOG(INFO) << "Max iterations: " << _optimizer_params.max_iterations;
+        LOG(INFO) << "Likelihood improvement threshold: " << _optimizer_params.likelihood_improvement_threshold;
         _monitor.Event_InferenceAttempt_Started();
         double lnl = optimize_sigmas(ud, priors);
         if (abs(score - lnl) < _optimizer_params.likelihood_improvement_threshold)
@@ -395,6 +502,83 @@ void freerate_global_model::write_extra_vital_statistics(std::ostream& ost)
         }
         ost << "Minimum sigma2: " << min_sigma << " occurred " << count << " times\n";
     }
+
+    ost << "Starting sigma2 by node:\n";
+    vector<pair<int,double>> initial_sorted;
+    transform(_initial_sigmas.begin(), _initial_sigmas.end(), back_inserter(initial_sorted), [](const pair<const clade*, double>& a) { return make_pair(a.first->get_ape_index(), a.second); });
+    sort(initial_sorted.begin(), initial_sorted.end(), [](const pair<int, double>& a, const pair<int, double>& b) { return a.first < b.first; });
+    for (const auto& a : initial_sorted)
+    {
+        if (a.first == _root_ape_index)
+            continue;
+
+        ost << a.first << ":" << a.second << "\n";
+    }
+}
+
+void freerate_global_model::write_sigma2_values(std::ostream& starting, std::ostream& ending)
+{
+    vector<pair<int,double>> initial_sorted;
+    transform(_initial_sigmas.begin(), _initial_sigmas.end(), back_inserter(initial_sorted), [](const pair<const clade*, double>& a) {
+        return make_pair(a.first->get_ape_index(), a.second);
+    });
+    sort(initial_sorted.begin(), initial_sorted.end(), [](const pair<int, double>& a, const pair<int, double>& b) {
+        return a.first < b.first;
+    });
+    for (const auto& value : initial_sorted)
+    {
+        if (value.first != _root_ape_index)
+            starting << value.second << ",\n";
+    }
+
+    vector<pair<int,double>> final_sorted;
+    transform(_sigmas.begin(), _sigmas.end(), back_inserter(final_sorted), [](const pair<const clade*, pair<double, double>>& a) {
+        return make_pair(a.first->get_ape_index(), a.second.first);
+    });
+    sort(final_sorted.begin(), final_sorted.end(), [](const pair<int, double>& a, const pair<int, double>& b) {
+        return a.first < b.first;
+    });
+    for (const auto& value : final_sorted)
+    {
+        if (value.first != _root_ape_index)
+            ending << value.second << ",\n";
+    }
+}
+
+void freerate_global_model::write_ending_sigma2_node_names(std::ostream& ost)
+{
+    vector<const clade*> nodes;
+    transform(_sigmas.begin(), _sigmas.end(), back_inserter(nodes), [](const pair<const clade*, pair<double, double>>& a) {
+        return a.first;
+    });
+    sort(nodes.begin(), nodes.end(), [](const clade* a, const clade* b) {
+        return a->get_ape_index() < b->get_ape_index();
+    });
+    for (const auto* node : nodes)
+    {
+        if (node->get_ape_index() != _root_ape_index)
+            ost << node->get_ape_index() << ",\n";
+    }
+}
+
+void freerate_global_model::write_node_optimization_order(std::ostream& ost)
+{
+    for (const auto& iteration : _node_optimization_order)
+    {
+        ost << "[";
+        for (size_t i = 0; i < iteration.size(); ++i)
+        {
+            if (i > 0)
+                ost << ", ";
+            ost << iteration[i];
+        }
+        ost << "]\n";
+    }
+}
+
+void freerate_global_model::write_fitch_margoliash_diagnostics(std::ostream& ost)
+{
+    ost << _fitch_margoliash_diagnostics;
 }
 
 
@@ -418,6 +602,10 @@ TEST_CASE("freerate_model optimizes a branch length")
     ud.gene_transcripts[0].set_expression_value("B", 2);
 
     m.infer_transcript_likelihoods(ud, nullptr);
+    ostringstream node_order;
+    m.write_node_optimization_order(node_order);
+    CHECK(node_order.str().find("[1, 2]") != string::npos
+        || node_order.str().find("[2, 1]") != string::npos);
 }
 
 TEST_CASE("get_log_likelihood")
@@ -456,6 +644,16 @@ TEST_CASE("write_extra_vital_statistics writes a sigma for each internal node")
     CHECK_STREAM_CONTAINS(ost, "7:0.428082");
     CHECK_STREAM_CONTAINS(ost, "8:0.428082");
     CHECK_STREAM_CONTAINS(ost, "9:0.428082");
+    const auto output = ost.str();
+    const auto starting_values_pos = output.find("Starting sigma2 by node:");
+    CHECK(starting_values_pos != string::npos);
+    if (starting_values_pos != string::npos)
+    {
+        const auto starting_values = output.substr(starting_values_pos);
+        CHECK_MESSAGE(starting_values.find("7:0.428082") != string::npos, starting_values);
+        CHECK_MESSAGE(starting_values.find("8:0.428082") != string::npos, starting_values);
+        CHECK_MESSAGE(starting_values.find("9:0.428082") != string::npos, starting_values);
+    }
 }
 
 TEST_CASE("get_parent_likelihood")
@@ -639,5 +837,42 @@ TEST_CASE("initialize_sigmas sets initial sigma values based on distance matrix"
     CHECK_STREAM_CONTAINS(ost, "5:0.708333");
     CHECK_STREAM_CONTAINS(ost, "6:4.95833");
     CHECK_STREAM_CONTAINS(ost, "7:4.95833");
+    const auto output = ost.str();
+    const auto starting_values_pos = output.find("Starting sigma2 by node:");
+    CHECK(starting_values_pos != string::npos);
+    if (starting_values_pos != string::npos)
+    {
+        const auto starting_values = output.substr(starting_values_pos);
+        CHECK_MESSAGE(starting_values.find("5:0.708333") != string::npos, starting_values);
+        CHECK_MESSAGE(starting_values.find("6:4.95833") != string::npos, starting_values);
+        CHECK_MESSAGE(starting_values.find("7:4.95833") != string::npos, starting_values);
+    }
+
+    ostringstream starting_values_file;
+    ostringstream ending_values_file;
+    m.write_sigma2_values(starting_values_file, ending_values_file);
+    CHECK(starting_values_file.str().find(':') == string::npos);
+    CHECK(ending_values_file.str().find(':') == string::npos);
+    CHECK(starting_values_file.str().find("0.708333") != string::npos);
+    CHECK(starting_values_file.str().find("4.95833") != string::npos);
+    CHECK(ending_values_file.str() == starting_values_file.str());
+
+    ostringstream fm_diagnostics;
+    m.write_fitch_margoliash_diagnostics(fm_diagnostics);
+    CHECK(fm_diagnostics.str().find("Pairwise quantities before Fitch-Margoliash:") != string::npos);
+    CHECK(fm_diagnostics.str().find("Raw Fitch-Margoliash Newick tree:\n") != string::npos);
+    CHECK(fm_diagnostics.str().find("Raw Fitch-Margoliash branch weights:") != string::npos);
+    CHECK(fm_diagnostics.str().find("Normalized Fitch-Margoliash Newick tree used for scaling:\n") != string::npos);
+    CHECK(fm_diagnostics.str().find("(A:") != string::npos);
+    CHECK(fm_diagnostics.str().find(";\n") != string::npos);
+    CHECK(fm_diagnostics.str().find("FM normalization mean branch weight:") != string::npos);
+    CHECK(fm_diagnostics.str().find("Expression distribution mean:") != string::npos);
+    CHECK(fm_diagnostics.str().find("Both sides of the conversion for every node:") != string::npos);
+    CHECK(fm_diagnostics.str().find("5\t") != string::npos);
+    CHECK(fm_diagnostics.str().find("\tN/A\tN/A\t") != string::npos);
+
+    ostringstream ending_node_names_file;
+    m.write_ending_sigma2_node_names(ending_node_names_file);
+    CHECK(ending_node_names_file.str() == "5,\n6,\n7,\n");
 
 }

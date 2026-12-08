@@ -68,6 +68,19 @@ void estimator::compute(std::vector<model *>& models, const input_parameters &my
         std::ofstream results_file(filename("results", my_input_parameters.output_prefix));
         models[i]->write_vital_statistics(results_file, data.p_tree, result, my_input_parameters);
 
+        if (my_input_parameters.free_rate == "global")
+        {
+            std::ofstream starting_sigmas_file(filename("starting_sigma2", my_input_parameters.output_prefix));
+            std::ofstream ending_sigmas_file(filename("ending_sigma2", my_input_parameters.output_prefix));
+            models[i]->write_sigma2_values(starting_sigmas_file, ending_sigmas_file);
+            std::ofstream ending_sigma2_nodes_file(filename("ending_sigma2_nodes", my_input_parameters.output_prefix));
+            models[i]->write_ending_sigma2_node_names(ending_sigma2_nodes_file);
+            std::ofstream node_order_file(filename("node_optimization_order", my_input_parameters.output_prefix));
+            models[i]->write_node_optimization_order(node_order_file);
+            std::ofstream fm_diagnostics_file(filename("fitch_margoliash_diagnostics", my_input_parameters.output_prefix));
+            models[i]->write_fitch_margoliash_diagnostics(fm_diagnostics_file);
+        }
+
         write_error_model_if_specified(my_input_parameters, models[i]);
 
         model_likelihoods[i] = result;

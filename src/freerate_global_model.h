@@ -5,6 +5,7 @@
 #include "clade.h"
 #include "optimizer.h"
 #include <chrono>
+#include <string>
 
 class gene_transcript;
 typedef const std::vector<gene_transcript> transcript_vector;
@@ -12,6 +13,9 @@ typedef const std::vector<gene_transcript> transcript_vector;
 class freerate_global_model : public model {
 
     clademap<std::pair<double, double>> _sigmas;
+    clademap<double> _initial_sigmas;
+    std::vector<std::vector<int>> _node_optimization_order;
+    std::string _fitch_margoliash_diagnostics;
     bool _values_are_ratios;
     std::chrono::seconds _duration{0};
 
@@ -32,6 +36,10 @@ public:
     virtual reconstruction *reconstruct_ancestral_states(const user_data &ud, matrix_cache *p_calc);
 
     virtual void write_extra_vital_statistics(std::ostream& ost) override;
+    virtual void write_sigma2_values(std::ostream& starting, std::ostream& ending) override;
+    virtual void write_ending_sigma2_node_names(std::ostream& ost) override;
+    virtual void write_node_optimization_order(std::ostream& ost) override;
+    virtual void write_fitch_margoliash_diagnostics(std::ostream& ost) override;
 
     virtual std::string get_name() const override { return "FreeRateGlobal"; }
 
