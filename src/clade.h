@@ -13,7 +13,8 @@ class newick_parser; // actual declaration in utils.h
 
 class clade;
 using cladefunc = std::function<void(const clade*)>;
-class fitch_margoliash;
+class post_order_transversal;
+//class fitch_margoliash;
 
 /*! \brief A Clade represents a node in a tree
 *
@@ -24,7 +25,8 @@ class fitch_margoliash;
 class clade {
 
     friend clade* parse_newick(std::string newick_string, bool parse_sigmas); // allows newick_parser to set parameter values
-    friend class fitch_margoliash; // allows fitch_margoliash to access private members
+    //friend class fitch_margoliash; // allows fitch_margoliash to access private members
+    class post_order_transversal; 
 
 private:
     clade *_p_parent; // needs to be pointer; instance creates infinite loop

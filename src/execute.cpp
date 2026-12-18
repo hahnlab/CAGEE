@@ -77,8 +77,8 @@ void estimator::compute(std::vector<model *>& models, const input_parameters &my
             models[i]->write_ending_sigma2_node_names(ending_sigma2_nodes_file);
             std::ofstream node_order_file(filename("node_optimization_order", my_input_parameters.output_prefix));
             models[i]->write_node_optimization_order(node_order_file);
-            std::ofstream fm_diagnostics_file(filename("fitch_margoliash_diagnostics", my_input_parameters.output_prefix));
-            models[i]->write_fitch_margoliash_diagnostics(fm_diagnostics_file);
+            std::ofstream rate_initialization_diagnostics_file(filename("rate_initialization_diagnostics", my_input_parameters.output_prefix));
+            models[i]->write_rate_initialization_diagnostics(rate_initialization_diagnostics_file);
         }
 
         write_error_model_if_specified(my_input_parameters, models[i]);

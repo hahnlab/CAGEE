@@ -76,7 +76,7 @@ public:
     virtual void write_sigma2_values(std::ostream&, std::ostream&) {}
     virtual void write_ending_sigma2_node_names(std::ostream&) {}
     virtual void write_node_optimization_order(std::ostream&) {}
-    virtual void write_fitch_margoliash_diagnostics(std::ostream&) {}
+    virtual void write_rate_initialization_diagnostics(std::ostream&) {}
 
     const event_monitor& get_monitor() { return _monitor;  }
 

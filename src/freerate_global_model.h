@@ -15,7 +15,7 @@ class freerate_global_model : public model {
     clademap<std::pair<double, double>> _sigmas;
     clademap<double> _initial_sigmas;
     std::vector<std::vector<int>> _node_optimization_order;
-    std::string _fitch_margoliash_diagnostics;
+    std::string _rate_initialization_diagnostics;
     bool _values_are_ratios;
     std::chrono::seconds _duration{0};
 
@@ -39,16 +39,19 @@ public:
     virtual void write_sigma2_values(std::ostream& starting, std::ostream& ending) override;
     virtual void write_ending_sigma2_node_names(std::ostream& ost) override;
     virtual void write_node_optimization_order(std::ostream& ost) override;
-    virtual void write_fitch_margoliash_diagnostics(std::ostream& ost) override;
+    virtual void write_rate_initialization_diagnostics(std::ostream& ost) override;
 
     virtual std::string get_name() const override { return "FreeRateGlobal"; }
 
-    /// @brief Select initial values for sigmas at each node in the tree.
-    /// @details This function initializes the sigma values for each node in the tree. It calculates
-    /// a tree using the Fitch-Margoliash algorithm, basing the distance matrix on the Spearman
-    /// correlation between the expression values of the transcripts across species.
-    /// @param p_tree The tree for which to compute sigma values
-    /// @param transcripts The transcripts used to compute the sigma values
+    /// @brief Select initial sigma^2 values for branches of the user-supplied tree.
+    /// @details Computes pairwise Spearman correlations across species, converts
+    /// them to distances using 1 - correlation, and fits non-negative relative
+    /// branch weights directly onto the existing user-tree topology. The topology
+    /// is never reconstructed. The fitted branch weights are normalized and scaled
+    /// by the expression-distribution mean to obtain starting sigma^2 values.
+    /// No ultrametric or molecular-clock assumption is imposed.
+    /// @param p_tree The fixed user tree whose branches receive starting sigma^2 values.
+    /// @param transcripts The transcripts used to compute pairwise species distances.
     void initialize_sigmas(const clade* p_tree, const transcript_vector& transcripts);
 };
 
