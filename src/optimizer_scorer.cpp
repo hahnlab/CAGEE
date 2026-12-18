@@ -69,6 +69,50 @@ std::vector<double> sigma_optimizer_scorer::initial_guesses()
         {
             i = *_distribution_mean;
         }
+        
+        /*
+        /// Temporary override for 15 species tree (28 branch-specific starting sigmas)
+        if (_user_data.p_sigma_tree && guesses.size() == 28
+            && !optimize_gamma && !optimize_epsilon)
+        {
+            guesses = {
+                0.00607007671608901,     // Node 1
+                0.00793198298269921,     // Node 2
+                0.00410849686238474,     // Node 3
+                0.00824843423724581,     // Node 4
+                0.00157504489447118,     // Node 5
+                0.00607125348964627,     // Node 6
+                0.000132719008770814,    // Node 7
+                0.00263743344928474,     // Node 8
+                0.00365977949232339,     // Node 9
+                0.00735185557124891,     // Node 10
+                0.00713315946070831,     // Node 11
+                0.00597585135660623,     // Node 12
+                0.00423212673256711,     // Node 13
+                0.00531275408088201,     // Node 14
+                0.00107834895489983,     // Node 15
+                // Skip root node 16
+                0.00570082642853937,     // Node 17
+                9.14694635183941E-05,    // Node 18
+                0.00630278845310634,     // Node 19
+                0.0083712220636209,      // Node 20
+                0.00652326566471579,     // Node 21
+                0.00686240082940238,     // Node 22
+                0.009157072383638,       // Node 23
+                0.00128613027012676,     // Node 24
+                0.000143131817394164,    // Node 25
+                0.00296419070917304,     // Node 26
+                0.00331972863241487,     // Node 27
+                0.00317062552505903,     // Node 28
+                0.00369014915966432      // Node 29
+            };
+            for (size_t i = 0; i < guesses.size(); ++i)
+            {
+                LOG(INFO) << "Overridden starting sigma " << i + 1 << ": " << guesses[i];
+            }
+        }
+        /// End temporary override 
+        */
     }
 
     if (optimize_epsilon)

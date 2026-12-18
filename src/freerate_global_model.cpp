@@ -196,6 +196,42 @@ double freerate_global_model::optimize_sigmas(const user_data& ud, const cladema
     auto result = -get_log_likelihood(probs.get_all(ud.p_tree), root_priors);
     LOG(INFO) << "Final tree score (-lnL): " << std::setw(15) << std::setprecision(14) << result;
     return result;
+
+    /* CODE FOR OPTIMIZING SIBLING PAIRS SIMULTAENOUSLY (instead of based off of each other). 
+    // Not currently used but perhaps useful in the future
+    if (descendants.size() == 2)
+    {
+        auto d1 = descendants[0];
+        auto d2 = descendants[1];
+
+        // Save the state before optimizing either sibling
+        auto old_d1 = _sigmas[d1];
+        auto old_d2 = _sigmas[d2];
+
+        LOG(DEBUG) << "Optimizing node " << d->get_ape_index() << " with sibling sigma^2 " << _sigmas[get_sibling(d)].first;
+        // std::pair<double, double> r = brent_find_minima([&](double sigsqd) {
+        //     return compute_node_likelihood(d, probs, _sigmas, priors_by_bin, sigsqd, cache, ud);
+        // }, 0.0, optimizer_max, 15);
+        auto r1 = brent_find_minima([&](double sigsqd) { 
+            return compute_node_likelihood(d1, probs, _sigmas, priors_by_bin, sigsqd, cache, ud);
+        }, 0.0, optimizer_max, 15);
+
+        // Restore exact pre-pair state
+        _sigmas[d1] = old_d1;
+        _sigmas[d2] = old_d2;
+
+        auto r2 = brent_find_minima([&](double sigsqd) {
+            return compute_node_likelihood(d2, probs, _sigmas, priors_by_bin, sigsqd, cache, ud);
+        },0.0, optimizer_max, 15);
+        
+        _sigmas[d1] = r1;
+        _sigmas[d2] = r2;
+        iteration_node_order.push_back(d1->get_ape_index());
+        iteration_node_order.push_back(d2->get_ape_index());
+        LOG(INFO) << "Node " << d1->get_ape_index() << " Sigma^2:" << r1.first << " Score (-lnL): " << std::setw(15) << std::setprecision(14) << r1.second;
+        LOG(INFO) << "Node " << d2->get_ape_index() << " Sigma^2:" << r2.first << " Score (-lnL): " << std::setw(15) << std::setprecision(14) << r2.second;
+    }
+    */
 }
 
 post_order_transversal::distance_matrix invert_matrix(
@@ -338,6 +374,80 @@ void freerate_global_model::initialize_sigmas(const clade* p_tree, const transcr
                 << _sigmas[p_tree].first << " (root; no branch)\n";
 
     _rate_initialization_diagnostics = diagnostics.str();
+
+    /// Temporary per-node starting sigma2 overrides using true simulated values - aka all node override by different nodes (15species tree used here)
+    // std::map<int, double> sigma_overrides = {
+    //     // Terminal branches
+    //     {1,  0.00607007671608901},     // sp15
+    //     {2,  0.00793198298269921},     // sp14
+    //     {3,  0.00410849686238474},     // sp13
+    //     {4,  0.00824843423724581},     // sp12
+    //     {5,  0.00157504489447118},     // sp11
+    //     {6,  0.00607125348964627},     // sp10
+    //     {7,  0.000132719008770814},    // sp9
+    //     {8,  0.00263743344928474},     // sp8
+    //     {9,  0.00365977949232339},     // sp7
+    //     {10, 0.00735185557124891},     // sp6
+    //     {11, 0.00713315946070831},     // sp5
+    //     {12, 0.00597585135660623},     // sp4
+    //     {13, 0.00423212673256711},     // sp3
+    //     {14, 0.00531275408088201},     // sp2
+    //     {15, 0.00107834895489983},     // sp1
+    //     // Node 16 is the root -- no incoming branch, so skip it
+    //     // Internal branches
+    //     {17, 0.00570082642853937},
+    //     {18, 9.14694635183941E-05},
+    //     {19, 0.00630278845310634},
+    //     {20, 0.0083712220636209},
+    //     {21, 0.00652326566471579},
+    //     {22, 0.00686240082940238},
+    //     {23, 0.009157072383638},
+    //     {24, 0.00128613027012676},
+    //     {25, 0.000143131817394164},
+    //     {26, 0.00296419070917304},
+    //     {27, 0.00331972863241487},
+    //     {28, 0.00317062552505903},
+    //     {29, 0.00369014915966432}
+    // };
+    // for (auto& entry : _sigmas)
+    // {
+    //     int node_id = entry.first->get_ape_index();
+    //     auto it = sigma_overrides.find(node_id);
+    //     if (it != sigma_overrides.end())
+    //     {
+    //         entry.second.first = it->second;
+    //         _initial_sigmas[entry.first] = it->second;
+    //         LOG(INFO)
+    //             << "Temporary true starting sigma2 override: Node "
+    //             << node_id
+    //             << " = "
+    //             << it->second;
+    //     }
+    // }
+    // /// end temporary per-node overrides
+
+    // /// Temporarily override the starting sigma for node 1 with the value from node 13 - aka single node override
+    // // auto node_1 = find_if(_sigmas.begin(), _sigmas.end(), [](const pair<const clade*, pair<double, double>>& entry) {
+    // //     return entry.first->get_ape_index() == 1;
+    // // });
+    // // auto node_13 = find_if(_sigmas.begin(), _sigmas.end(), [](const pair<const clade*, pair<double, double>>& entry) {
+    // //     return entry.first->get_ape_index() == 13;
+    // // });
+    // // if (node_1 != _sigmas.end() && node_13 != _sigmas.end())
+    // // {
+    // //     node_1->second.first = node_13->second.first;
+    // //     _initial_sigmas[node_1->first] = node_13->second.first;
+    // //     LOG(INFO) << "Temporary starting sigma2 override: Node 1 set to Node 13 value " << node_13->second.first;
+    // // }
+    // /// end of temporary override for node 1
+
+    /// Temporarily set everything to 0.001 or 0.001283 (CAGEE o^2 when normal non-gfr run ) aka all node override by 1 value
+    // for (auto& entry : _sigmas)
+    // {
+    //     entry.second.first = 0.001;
+    //     _initial_sigmas[entry.first] = 0.001;
+    // }
+    /// end of temporary override for all sigmas
 
     LOG(DEBUG) << "Initial sigmas set using fixed-topology postorder distance fitting";
 }
