@@ -201,8 +201,13 @@ input_parameters read_arguments(int argc, char* const argv[])
         my_input_parameters.error_model_file_path = error;
     }
 
+    // if (!my_input_parameters.free_rate.empty() && vm.find("optimizer_iterations") == vm.end()) {
+    //     my_input_parameters.optimizer_params.max_iterations = 100; // sets max iterations for global free rate CAGEE, not default CAGEE 
+    // }
+
     if (!my_input_parameters.free_rate.empty() && vm.find("optimizer_iterations") == vm.end()) {
-        my_input_parameters.optimizer_params.max_iterations = 100; // sets max iterations for global free rate CAGEE, not default CAGEE 
+        my_input_parameters.optimizer_params.max_iterations_per_branch = 300; // sets max iterations for each branch
+        my_input_parameters.optimizer_params.max_iterations_per_clade = 300; // sets max iterations when running gfr with clades 
     }
 
     my_input_parameters.check_input(); // seeing if options are not mutually exclusive              
@@ -226,6 +231,10 @@ void input_parameters::check_input() {
     //! Options -l and -i have to be both specified (if estimating and not simulating).
     if (fixed_sigma > 0.0 && input_file_path.empty() && !is_simulating) {
         errors.push_back("Options -l and -i must both be provided an argument.");
+    }
+
+    if (!free_rate.empty() && n_gamma_cats > 1) {
+        errors.push_back("Options free_rate and gamma_cats are mutually exclusive.")
     }
 
     if (is_simulating)
@@ -572,6 +581,7 @@ TEST_CASE("Options: fixed_alpha")
     CHECK_EQ(5, actual.fixed_alpha);
 }
 
+//// TEST OPTIONS TODO/TO-DO
 TEST_CASE("Options: freerate_model")
 {
     input_parameters by_default;

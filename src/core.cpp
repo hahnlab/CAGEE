@@ -44,11 +44,21 @@ std::vector<model *> build_models(const input_parameters& user_input, user_data&
     }
     else if (!user_input.free_rate.empty())
     {
-        if (user_input.free_rate == "global")
-            p_model = new freerate_global_model(user_input.input_file_has_ratios, user_input.optimizer_params);
-        else
-            p_model = new freerate_paired_model(user_input.input_file_has_ratios);
+        // if (user_input.free_rate == "global")
+        //     p_model = new freerate_global_model(user_input.input_file_has_ratios, user_input.optimizer_params);
+        // else
+        //     p_model = new freerate_paired_model(user_input.input_file_has_ratios);
+        if (user_input.free_rate == "branch") {
+            p_model = new branch_freerate_global_model(user_input.input_file_has_ratios, user_input.optimizer_params);
+        }
+        else if (!user_input.free_rate = "clade") {
+            p_model = new clade_freerate_global_model(user_input.input_file_has_ratios, user_input.optimizer_params);
+        }
+        else {
+            throw std::runtime_error("Unrecognized or non-existent parameter provided to free_rate (valid options are 'branch' or 'clade'.)");
+        }
     }
+    else if (!user_input)
     else
     {
         error_model* p_error_model = user_data.p_error_model;
@@ -253,26 +263,50 @@ TEST_CASE("Inference: create_gamma_model_if__n_gamma_cats__provided")
         delete m;
 }
 
-TEST_CASE("build_models creates a freerate model")
+// TEST_CASE("build_models creates a freerate model")
+// {
+//     input_parameters params;
+//     params.free_rate = "paired";
+//     user_data data;
+//     auto models = build_models(params, data);
+//     CHECK_EQ(1, models.size());
+//     CHECK(dynamic_cast<freerate_paired_model*>(models[0]));
+//     for (auto m : models)
+//         delete m;
+// }
+
+// TEST_CASE("build_models creates a global freerate model")
+// {
+//     input_parameters params;
+//     params.free_rate = "global";
+//     user_data data;
+//     auto models = build_models(params, data);
+//     CHECK_EQ(1, models.size());
+//     CHECK(dynamic_cast<freerate_global_model*>(models[0]));
+//     for (auto m : models)
+//         delete m;
+// }
+
+TEST_CASE("build_models creates a branch freerate model")
 {
     input_parameters params;
-    params.free_rate = "paired";
+    params.free_rate = "branch";
     user_data data;
     auto models = build_models(params, data);
     CHECK_EQ(1, models.size());
-    CHECK(dynamic_cast<freerate_paired_model*>(models[0]));
+    CHECK(dynamic_cast<branch_freerate_global_model*>(models[0]));
     for (auto m : models)
         delete m;
 }
 
-TEST_CASE("build_models creates a global freerate model")
+TEST_CASE("build_models creates a clade freerate model")
 {
     input_parameters params;
-    params.free_rate = "global";
+    params.free_rate = "clade";
     user_data data;
     auto models = build_models(params, data);
     CHECK_EQ(1, models.size());
-    CHECK(dynamic_cast<freerate_global_model*>(models[0]));
+    CHECK(dynamic_cast<clade_freerate_global_model*>(models[0]));
     for (auto m : models)
         delete m;
 }
