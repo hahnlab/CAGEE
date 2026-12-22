@@ -1,0 +1,6 @@
+CAGEE 2.0
+Command line: ../build/cagee --tree balanced_4_node_tree.txt --infile results/simulation.txt -o all_fixed --sigma_tree sigmatree.txt --fixed_multiple_sigmas 0.001,0.002,0.003,0.004,0.005,0.006 
+Final Likelihood (-lnL): 12153.1
+Sigma2: 0.001, 0.002, 0.003, 0.004, 0.005, 0.006
+IDs of Nodes: ((<1>:3,<2>:3)<6>:3,(<3>:3,<4>:3)<7>:3)<5>:0
+1 values were attempted (0% rejected)
